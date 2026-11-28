@@ -79,6 +79,18 @@ def test_signed_kapso_v2_spanish_conversation(webhook, db):
     assert db.query(models.Contact).count() == 0
 
 
+def test_signed_kapso_v2_timezone_command(webhook, db):
+    client, replies = webhook
+    assert post(client, received("zona America/Mexico_City")).json() == {"status": "ok"}
+    assert post(client, received("zona")).json() == {"status": "ok"}
+
+    assert replies == [
+        (PHONE, "Guardé tu zona horaria como *America/Mexico_City*."),
+        (PHONE, "Tu zona horaria es *America/Mexico_City*."),
+    ]
+    assert crud.get_or_create_user_by_phone(db, PHONE).timezone == "America/Mexico_City"
+
+
 def test_buffered_kapso_batch_stays_scoped_to_each_user(webhook, db):
     client, replies = webhook
     payload = {"batch": True, "data": [received(), received("lista", "525500002222")]}

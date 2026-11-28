@@ -11,6 +11,7 @@ from sqlalchemy import (
 )
 from sqlalchemy.orm import relationship
 
+from . import config
 from .database import Base
 
 
@@ -25,7 +26,7 @@ class User(Base):
     # The WhatsApp number that both identifies the user and receives reminders.
     phone_number = Column(String, unique=True, index=True, nullable=False)
     name = Column(String, nullable=True)
-    timezone = Column(String, nullable=False, default="America/Argentina/Buenos_Aires")
+    timezone = Column(String, nullable=False, default=lambda: config.APP_TIMEZONE)
     created_at = Column(DateTime, default=_utcnow)
 
     contacts = relationship(

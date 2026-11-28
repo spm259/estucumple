@@ -4,6 +4,7 @@ Strict command grammar (no NLP):
     add <nombre> <DD/MM[/AAAA]>   |  add <nombre> <AAAA-MM-DD>
     list
     delete <nombre>  |  delete <id>
+    zona [<zona IANA>]
     help
 """
 import re
@@ -23,6 +24,10 @@ HELP_TEXT = (
     "   Ejemplo: agregar María 25/05 (o agregar María 25/05/1990)\n"
     "• *lista* — ver tus cumpleaños guardados\n"
     "• *borrar* <nombre> — eliminar un cumpleaños\n"
+    "• *zona* — ver tu zona horaria\n"
+    "   Para cambiarla, prueba *zona America/Mexico_City*\n"
+    "   Otras zonas: America/Bogota, America/Argentina/Buenos_Aires, "
+    "America/New_York, America/Los_Angeles\n"
     "• *ayuda* — mostrar esta ayuda"
 )
 
@@ -31,13 +36,14 @@ _ISO = re.compile(r"^(\d{4})-(\d{1,2})-(\d{1,2})$")
 
 @dataclass
 class Action:
-    kind: str  # "add" | "list" | "delete" | "help" | "error"
+    kind: str  # "add" | "list" | "delete" | "timezone" | "help" | "error"
     name: Optional[str] = None
     month: Optional[int] = None
     day: Optional[int] = None
     year: Optional[int] = None
     contact_id: Optional[int] = None
     message: Optional[str] = None  # error detail / usage hint
+    timezone: Optional[str] = None
 
 
 def _parse_date(token: str) -> Optional[tuple]:
@@ -72,6 +78,9 @@ def parse_command(text: str) -> Action:
 
     if cmd in ("list", "lista", "ls"):
         return Action(kind="list")
+
+    if cmd == "zona":
+        return Action(kind="timezone", timezone=" ".join(tokens[1:]) or None)
 
     if cmd in ("add", "agregar", "nuevo"):
         if len(tokens) < 3:
@@ -121,6 +130,15 @@ def handle_message(db: Session, from_phone: str, text: str) -> str:
 
     if action.kind == "error":
         return action.message or HELP_TEXT
+
+    if action.kind == "timezone":
+        if action.timezone is None:
+            return f"Tu zona horaria es *{crud.get_user_timezone(user).key}*."
+        try:
+            crud.set_user_timezone(db, user, action.timezone)
+        except ValueError:
+            return "No reconozco esa zona horaria. Prueba *zona America/Mexico_City*."
+        return f"Guardé tu zona horaria como *{user.timezone}*."
 
     if action.kind == "add":
         try:

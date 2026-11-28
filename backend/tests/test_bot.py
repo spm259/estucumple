@@ -1,6 +1,6 @@
 import pytest
 
-from backend import bot, crud
+from backend import bot, config, crud
 
 
 def test_parse_add_ddmm():
@@ -123,11 +123,36 @@ def test_spanish_commands(command, kind):
 def test_spanish_help_and_recovery_copy(db):
     help_text = bot.handle_message(db, "525500001111", "hola")
     assert "Es tu Cumple" in help_text
-    for command in ["agregar", "lista", "borrar", "ayuda"]:
+    for command in ["agregar", "lista", "borrar", "zona", "ayuda"]:
         assert f"*{command}*" in help_text
+    assert "zona America/Mexico_City" in help_text
+    assert "America/New_York" in help_text
     assert "Escribe *ayuda*" in bot.handle_message(db, "525500001111", "???")
     assert "Usa DD/MM" in bot.handle_message(db, "525500001111", "agregar María 99/99")
     assert "tienes" in bot.handle_message(db, "525500001111", "lista")
+
+
+def test_user_can_view_and_change_their_timezone(db, monkeypatch):
+    monkeypatch.setattr(config, "APP_TIMEZONE", "America/Bogota")
+    phone = "111"
+    assert "America/Bogota" in bot.handle_message(db, phone, "zona")
+    assert crud.get_or_create_user_by_phone(db, phone).timezone == "America/Bogota"
+
+    reply = bot.handle_message(db, phone, "ZONA America/Mexico_City")
+    assert reply == "Guardé tu zona horaria como *America/Mexico_City*."
+    db.expire_all()
+    assert bot.handle_message(db, phone, "zona") == "Tu zona horaria es *America/Mexico_City*."
+    assert "America/Bogota" in bot.handle_message(db, "222", "zona")
+
+
+@pytest.mark.parametrize("zone", ["Mars/Olympus_Mons", "America/New_York extra", "../UTC", "localtime"])
+def test_invalid_timezone_command_preserves_saved_zone(db, zone):
+    phone = "111"
+    bot.handle_message(db, phone, "zona America/New_York")
+
+    reply = bot.handle_message(db, phone, f"zona {zone}")
+    assert reply == "No reconozco esa zona horaria. Prueba *zona America/Mexico_City*."
+    assert crud.get_or_create_user_by_phone(db, phone).timezone == "America/New_York"
 
 
 @pytest.mark.parametrize(

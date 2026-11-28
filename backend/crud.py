@@ -1,10 +1,14 @@
+import logging
 from datetime import date
 from threading import Lock
 from typing import List, Optional
+from zoneinfo import ZoneInfo, ZoneInfoNotFoundError
 
 from sqlalchemy.orm import Session
 
-from . import models, schemas
+from . import config, models, schemas
+
+logger = logging.getLogger(__name__)
 
 # Keep the lookup and insert together for concurrent requests in this process.
 _contact_creation_lock = Lock()
@@ -29,6 +33,37 @@ def get_or_create_user_by_phone(db: Session, phone_number: str) -> models.User:
         db.commit()
         db.refresh(user)
     return user
+
+
+def _parse_timezone(name: str | None) -> ZoneInfo:
+    if (
+        not name
+        or name in {"localtime", "posixrules"}
+        or name.startswith(("posix/", "right/"))
+    ):
+        raise ValueError("Expected an IANA timezone name")
+    try:
+        return ZoneInfo(name)
+    except (ZoneInfoNotFoundError, ValueError, OSError) as error:
+        raise ValueError("Expected an IANA timezone name") from error
+
+
+def get_user_timezone(user: models.User) -> ZoneInfo:
+    """Return the effective timezone, including the fallback for legacy values."""
+    try:
+        return _parse_timezone(user.timezone)
+    except ValueError:
+        logger.warning("Invalid timezone for user %s, using APP_TIMEZONE", user.id)
+        return ZoneInfo(config.APP_TIMEZONE)
+
+
+def set_user_timezone(db: Session, user: models.User, name: str) -> None:
+    user.timezone = _parse_timezone(name).key
+    db.commit()
+
+
+def users_with_contacts(db: Session) -> list[models.User]:
+    return db.query(models.User).filter(models.User.contacts.any()).all()
 
 
 def create_contact(

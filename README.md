@@ -9,12 +9,12 @@ reminder when someone's birthday arrives; it is disabled by default for sandbox 
 
 ```
 WhatsApp user --(inbound)--> Kapso --webhook--> POST /webhooks/whatsapp
-                                                      |  parse: add / list / delete / help
+                                                      |  parse: add / list / delete / zona / help
                                                    per-user storage (phone = identity)
                                                       |
                                           reply via WhatsApp (free-form, within 24h)
 
-APScheduler (daily) --> "whose birthday is today?" --> send reminder template
+APScheduler (every 15 min) --> local date and hour --> send reminder template
 ```
 
 A user is identified by their WhatsApp phone number — no signup or password.
@@ -31,6 +31,8 @@ agregar <nombre> <DD/MM>          agregar María 25/05
 agregar <nombre> <DD/MM/AAAA>     agregar María 25/05/1990
 lista                            show saved birthdays
 borrar <nombre>                  borrar María   (or: borrar <id>)
+zona                             show your timezone
+zona <timezone>                  zona America/Mexico_City
 ayuda                            usage
 ```
 
@@ -110,7 +112,11 @@ lose replies or permit duplicate commands; durable recovery remains launch work.
 
 3. **Enable reminders** with `ENABLE_REMINDERS=true` only after template approval.
    Set `REMINDER_TEMPLATE_NAME` and `REMINDER_TEMPLATE_LANG` to the approved
-   template, then confirm `APP_TIMEZONE` and `REMINDER_HOUR`. Run the API:
+   template, then confirm `APP_TIMEZONE` (the default for new users and fallback
+   for invalid stored zones) and `REMINDER_HOUR` (each user's local hour).
+   The job checks every 15 minutes in UTC so zones with half-hour or quarter-hour
+   offsets can also get reminders at the start of their local hour. It matches
+   birthdays and deduplicates sends by the user's local date. Run the API:
    ```bash
    venv/bin/python -m uvicorn backend.main:app
    ```
@@ -135,9 +141,9 @@ End-to-end:
   ```bash
   venv/bin/python -m backend.scheduler
   ```
-  This manual command sends regardless of `ENABLE_REMINDERS`; never run it
-  against the sandbox. Re-running it the same day sends nothing in the normal
-  sequential flow (deduped via `reminder_log`). Confirm delivery on your phone.
+  Run this during the configured reminder hour in the user's timezone, with
+  `ENABLE_REMINDERS=true` in production. A second run on the same local date
+  skips users already recorded in `reminder_log`. Confirm delivery on your phone.
 
 ## Notes / roadmap
 
@@ -145,5 +151,3 @@ End-to-end:
   and legacy text shapes. A real Kapso conversation still needs verification.
 - The `frontend/` "coming soon" page is not wired up yet. Web access and
   WhatsApp-OTP login are earlier ideas, not approved V1 commitments.
-- Reminders currently use a single `APP_TIMEZONE`; a per-user `timezone` column
-  already exists for a future upgrade.
